@@ -29,6 +29,11 @@ canvas{border-radius:8px;cursor:none;touch-action:none;display:block}
 .reg{margin-top:10px}.reg input{font-size:16px;padding:8px 10px;border-radius:8px;border:1px solid #556;background:#14161f;color:#fff;font-family:inherit;width:170px}
 .reg button{font-size:16px!important;padding:8px 16px!important;margin-top:0!important}
 #rmsg{font-size:13px;color:#ccd;min-height:18px;margin-top:4px}
+.box button.sub{font-size:15px;padding:7px 18px;background:#3a4054;color:#fff}
+.nmgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin:12px 0 0;text-align:left}
+.nmrow{display:flex;align-items:center;gap:8px}
+.nmrow span{min-width:78px;text-align:center;color:#fff;font-weight:bold;font-size:14px;padding:3px 6px;border-radius:4px}
+.nmrow input{flex:1;min-width:0;font-size:14px;padding:5px 8px;border-radius:6px;border:1px solid #555;background:#1b1e29;color:#fff;font-family:inherit}
 </style>
 </head>
 <body>
@@ -201,6 +206,20 @@ const RANKS = [
   { n: '대표', hp: 25, pts: 2500, w: 5, r: 13, tie: '#d4a017', hair: null, mus: 1, sun: 1, tag: '#d4a017' },
 ];
 const RANK_W = RANKS.reduce((a, k) => a + k.w, 0);
+// ---------- 개인 이름 설정 (이 브라우저에만 저장, 서버로 보내지 않음) ----------
+let NAMES = {};
+try { NAMES = JSON.parse(localStorage.getItem('ibNames') || '{}') || {}; } catch (e) { NAMES = {}; }
+function parseNames(txt) { return [...new Set(String(txt).split(/[,，、\n]/).map(v => v.trim().slice(0, 6)).filter(Boolean))].slice(0, 20); }
+function saveNames() { try { localStorage.setItem('ibNames', JSON.stringify(NAMES)); } catch (e) {} }
+function labelOf(f) { return f.nm ? f.nm + ' ' + f.k.n : f.k.n; }
+// 그 직급에서 지금 화면에 없는 사람 하나를 고른다. 이름이 없으면 '', 전부 나와 있으면 null
+function pickName(k) {
+  const list = NAMES[k.n] || [];
+  if (!list.length) return '';
+  const out = new Set(faces.filter(o => o.k === k && !o.hit).map(o => o.nm));
+  const free = list.filter(n => !out.has(n));
+  return free.length ? free[Math.random() * free.length | 0] : null;
+}
 const STUDENT_OUCH = ['공부해야 되는데!', '시험 얼마 안 남았어!', '아 집중 깨졌다!', '인강 듣던 중!', '헉!'];
 const OUCH = ['아야!', '앗!', '으앗!', '깜짝이야!', '헉!', '뭐야!', '아이고!'];
 let faces = [], faceT = 90, scopeKick = 0, tracers = [];
@@ -211,7 +230,8 @@ function pickRank() { let x = Math.random() * RANK_W; for (const k of RANKS) { i
 // 간부급(맷집 10 이상)은 한 번에 한 명만 나오고, 숨었다 다시 나와도 깎인 맷집이 그대로다
 const isExec = k => k.hp >= 10;
 let wounded = {}, banner = null;
-function saveWound(f) { if (isExec(f.k) && !f.hit && f.hp < f.k.hp) wounded[f.k.n] = f.hp; }
+const wkey = f => f.k.n + '|' + (f.nm || '');
+function saveWound(f) { if (isExec(f.k) && !f.hit && f.hp < f.k.hp) wounded[wkey(f)] = f.hp; }
 function spawnFace() {
   const spots = [];
   for (let r = 2; r < ROWS - 1; r++) for (let c = 0; c < COLS; c++) {
@@ -220,15 +240,18 @@ function spawnFace() {
   }
   if (!spots.length) return;
   const [r, c] = spots[Math.random() * spots.length | 0];
-  let k = pickRank();
-  if (isExec(k) && faces.some(o => o.k === k && !o.hit)) k = RANKS[2];
-  const hp0 = isExec(k) && wounded[k.n] ? wounded[k.n] : k.hp;
-  faces.push({ r, c, k, hp: hp0, pop: 0, age: 0, life: 90 + k.hp * 22 + Math.random() * 30, hit: 0, flinch: 0,
+  let k = pickRank(), nm = pickName(k);
+  if (nm === null) { if (isExec(k)) { k = RANKS[2]; nm = pickName(k) || ''; } else nm = ''; }   // 같은 사람은 동시에 두 번 안 나온다
+  else if (nm === '' && isExec(k) && faces.some(o => o.k === k && !o.hit)) { k = RANKS[2]; nm = pickName(k) || ''; }
+  const wk = k.n + '|' + nm;
+  const hp0 = isExec(k) && wounded[wk] ? wounded[wk] : k.hp;
+  faces.push({ r, c, k, nm, hp: hp0, pop: 0, age: 0, life: 90 + k.hp * 22 + Math.random() * 30, hit: 0, flinch: 0,
     skin: FACE_SKIN[Math.random() * 4 | 0], smile: Math.random() < .5 });
   sfx.pop();
   const back = hp0 < k.hp ? ` 재등장! (맷집 ${hp0}/${k.hp})` : ' 등장!';
-  if (k.n === '대표') { popText(W / 2, 190, '👑 대표' + back, '#ffd54a', 30); tone(660, 0.15, 0.2, 'square', 1); }
-  else if (k.hp >= 6) popText(W / 2, 190, k.n + back, '#ffb36b', 24);
+  const lb = nm ? nm + ' ' + k.n : k.n;
+  if (k.n === '대표') { popText(W / 2, 190, '👑 ' + lb + back, '#ffd54a', 30); tone(660, 0.15, 0.2, 'square', 1); }
+  else if (k.hp >= 6) popText(W / 2, 190, lb + back, '#ffb36b', 24);
 }
 function updateFaces() {
   if (state === 'play' && --faceT <= 0) { faceT = snipeMode ? 20 + Math.random() * 25 : 35 + Math.random() * 40; if (faces.length < (snipeMode ? 5 : 4)) spawnFace(); }
@@ -258,10 +281,10 @@ function hitFaces(x, y, rad, dmg, sniper) {
     f.hit = 1;
     const pts = f.k.pts * (sniper ? 2 : 1) * combo;
     if (state === 'play') { score += pts; fscore += pts; kos++; }
-    popText(fx, fy - 30, (sniper ? '🎯 ' : '') + f.k.n + ' KO! +' + pts, sniper ? '#7cf2ff' : '#ffcc33', 18 + Math.min(f.k.hp, 10));
+    popText(fx, fy - 30, (sniper ? '🎯 ' : '') + labelOf(f) + ' KO! +' + pts, sniper ? '#7cf2ff' : '#ffcc33', 18 + Math.min(f.k.hp, 10));
     for (let k = 0; k < 6 + f.k.hp * 2; k++) addParts({ x: fx, y: fy - 8, vx: (Math.random() - .5) * 5, vy: -Math.random() * 3, s: 4, col: '255,230,90', g: 0.05, life: 30, kind: 'fire' });
-    delete wounded[f.k.n];
-    if (isExec(f.k)) execKO(fx, fy, f.k, pts);
+    delete wounded[wkey(f)];
+    if (isExec(f.k)) execKO(fx, fy, f.k, pts, labelOf(f));
   }
   if (n) sfx.boing();
   return n;
@@ -308,9 +331,9 @@ function drawFaces() {
     // 직급 명찰 + 맷집 바
     if (!f.hit && f.pop > 0.5) {
       g.font = 'bold 11px "Malgun Gothic"'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      const tw = g.measureText(k.n).width + 10, ty = y - R0 - 9;
+      const lb = labelOf(f), tw = g.measureText(lb).width + 10, ty = y - R0 - 9;
       g.fillStyle = k.tag; g.fillRect(x - tw / 2, ty - 7, tw, 14);
-      g.fillStyle = '#fff'; g.fillText(k.n, x, ty);
+      g.fillStyle = '#fff'; g.fillText(lb, x, ty);
       if (k.hp > 1) {
         g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(x - 13, ty - 12, 26, 3);
         g.fillStyle = f.hp / k.hp > .5 ? '#5fe07a' : f.hp / k.hp > .25 ? '#ffcc33' : '#ff5a5a'; g.fillRect(x - 13, ty - 12, 26 * f.hp / k.hp, 3);
@@ -351,7 +374,7 @@ function firework(x, y, n, sp) {
   rings.push({ x, y, r: 6, max: sp * 18, life: 20, col });
   noise(0.4, 900, 0.35); tone(1400 + Math.random() * 600, 0.25, 0.08, 'sine', 0.5);
 }
-function execKO(fx, fy, k, pts) {
+function execKO(fx, fy, k, pts, lb) {
   const lv = k.n === '대표' ? 3 : k.n === '본부장' ? 2 : 1;
   shake = Math.max(shake, 8 + lv * 4); flash = 6 + lv * 3;
   firework(fx, fy - 8, 30 + lv * 15, 4 + lv);
@@ -359,10 +382,10 @@ function execKO(fx, fy, k, pts) {
     for (let i = 0; i < lv * 2 + 1; i++) setTimeout(() => firework(140 + Math.random() * (W - 280), 90 + Math.random() * 220, 40, 5 + Math.random() * 2), 180 + i * 220);
     for (let i = 0; i < 60 * lv; i++) addParts({ x: Math.random() * W, y: -10 - Math.random() * 120, vx: (Math.random() - .5) * 2, vy: 1 + Math.random() * 2,
       s: 4 + Math.random() * 4, col: ['#ff4d4d', '#ffd54a', '#4dc3ff', '#7dff7d', '#ff7de0', '#fff'][Math.random() * 6 | 0], g: 0.06, rot: Math.random() * 6, vr: (Math.random() - .5) * .3, life: 220, kind: 'chunk' });
-    banner = { text: (lv === 3 ? '👑 대표 ' : '본부장 ') + 'KO!!', sub: '+' + pts.toLocaleString() + '점', life: 150, max: 150, lv };
+    banner = { text: (lv === 3 ? '👑 ' : '') + lb + ' KO!!', sub: '+' + pts.toLocaleString() + '점', life: 150, max: 150, lv };
     [523, 659, 784, 1047, 1319].slice(0, lv + 2).forEach((f, i) => setTimeout(() => tone(f, 0.28, 0.22, 'square', 1), i * 120));
   } else {
-    banner = { text: '부장 KO!', sub: '+' + pts.toLocaleString() + '점', life: 90, max: 90, lv };
+    banner = { text: lb + ' KO!', sub: '+' + pts.toLocaleString() + '점', life: 90, max: 90, lv };
     [659, 880].forEach((f, i) => setTimeout(() => tone(f, 0.2, 0.18, 'square', 1), i * 110));
   }
 }
@@ -378,6 +401,7 @@ function drawBanner() {
   g.translate(W / 2, H / 2 - 30); g.scale(sc, sc); g.rotate(Math.sin(b.life * 0.3) * 0.02 * b.lv);
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = `900 ${40 + b.lv * 10}px "Malgun Gothic"`; g.lineWidth = 8; g.strokeStyle = '#000';
+  const bw = g.measureText(b.text).width; if (bw > W - 80) g.font = `900 ${Math.floor((40 + b.lv * 10) * (W - 80) / bw)}px "Malgun Gothic"`;
   g.strokeText(b.text, 0, -10); g.fillStyle = b.lv === 3 ? '#ffd54a' : '#fff'; g.fillText(b.text, 0, -10);
   g.font = 'bold 22px "Malgun Gothic"'; g.lineWidth = 5; g.strokeText(b.sub, 0, 30 + b.lv * 4); g.fillStyle = '#7cf2ff'; g.fillText(b.sub, 0, 30 + b.lv * 4);
   g.restore();
@@ -865,12 +889,31 @@ function showStart() {
     <small>🎯 <b>저격 모드</b>: 30초 동안 저격총만, 건물은 안 부서지고 튀어나오는 사람을 맞힌 점수만 셉니다 (얼굴이 더 자주 나옴)</small><br>
     내 최고: 30초 <b>${best.toLocaleString()}</b> · 저격 <b>${bestS.toLocaleString()}</b>
     <div class="ranks">${RANKBOX('scores30', '⏱ 30초 랭킹 TOP 10')}${RANKBOX('snipe', '🎯 저격 랭킹 TOP 10')}</div>
-    <button id="go">⏱ 30초 도전</button> <button id="snp">🎯 저격 모드</button> <button id="free">🔨 자유 모드</button>`;
+    <button id="go">⏱ 30초 도전</button> <button id="snp">🎯 저격 모드</button> <button id="free">🔨 자유 모드</button>
+    <div><button id="nmset" class="sub">✏️ 이름 설정${Object.values(NAMES).some(a => a.length) ? ' (적용 중)' : ''}</button></div>`;
   renderRank(); loadAllRanks();
   ov.classList.remove('hide');
   document.getElementById('go').onclick = () => startGame('time');
   document.getElementById('snp').onclick = () => startGame('snipe');
   document.getElementById('free').onclick = () => startGame('free');
+  document.getElementById('nmset').onclick = showNames;
+}
+function showNames() {
+  state = 'ready';
+  const rows = RANKS.map((k, i) => `<label class="nmrow"><span style="background:${k.tag}">${k.n}</span><input data-i="${i}" maxlength="80" placeholder="예: 김철수, 이영희" value="${esc((NAMES[k.n] || []).join(', '))}"></label>`).join('');
+  box.innerHTML = `<h1>✏️ 이름 설정</h1>
+    직급별로 이름을 넣으면 명찰이 <b>「이름 직급」</b>으로 바뀝니다. 여러 명은 쉼표로 구분 (이름당 6자)<br>
+    <small>이름은 <b>이 브라우저에만</b> 저장되고 서버·랭킹으로 보내지 않습니다. 다른 사람 화면에는 안 보여요.<br>⚠️ 플레이 화면을 캡처해 공유하면 이름도 함께 보이니 주의하세요.</small>
+    <div class="nmgrid">${rows}</div>
+    <button id="nmok">저장</button> <button id="nmclr" class="sub">전부 지우기</button> <button id="nmback" class="sub">취소</button>`;
+  ov.classList.remove('hide');
+  document.getElementById('nmok').onclick = () => {
+    NAMES = {};
+    for (const inp of box.querySelectorAll('.nmgrid input')) { const v = parseNames(inp.value); if (v.length) NAMES[RANKS[+inp.dataset.i].n] = v; }
+    saveNames(); showStart();
+  };
+  document.getElementById('nmclr').onclick = () => { for (const inp of box.querySelectorAll('.nmgrid input')) inp.value = ''; };
+  document.getElementById('nmback').onclick = showStart;
 }
 function curMode() { return freeMode ? 'free' : snipeMode ? 'snipe' : 'time'; }
 function startGame(mode) {
