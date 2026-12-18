@@ -420,6 +420,7 @@ function reset() {
 }
 
 function cellXY(r, c) { return [BX + c * BW, GROUND - (r + 1) * BH]; }
+function buildingLeft() { let n = 0; for (const row of grid) for (let c = 0; c < BCOLS; c++) if (row[c]) n++; return n; }
 function remaining() { let n = 0; for (const row of grid) for (const c of row) if (c) n++; return n; }
 
 // ---------- 소리 ----------
@@ -678,10 +679,17 @@ function update() {
 
   if (state === 'play') {
     const left = remaining();
-    if (left === 0 && fallers.length === 0 && bombs.length === 0 && missiles.length === 0) {
+    const idle = fallers.length === 0 && bombs.length === 0 && missiles.length === 0;
+    if (freeMode) {
+      // 자유 모드: 아이비빌딩(역 제외)을 다 부수면 1.5초 뒤 건물·역이 새로 올라온다. 점수는 이어진다
+      if (idle && (left === 0 || buildingLeft() === 0)) {
+        popText(W / 2, 200, '완전 철거! 새 건물이 올라옵니다', '#ffcc33', 30);
+        const keep = score; state = 'wait';
+        setTimeout(() => { if (freeMode && state === 'wait') { reset(); score = keep; state = 'play'; popText(W / 2, 160, '🏢 새 건물 등장!', '#7cf2ff', 30); } }, 1500);
+      }
+    } else if (left === 0 && idle) {
       const bonus = Math.ceil(timeLeft / 60) * 100;
-      if (freeMode) { popText(W / 2, 200, '완전 철거! 새 건물이 올라옵니다', '#ffcc33', 30); const keep = score; setTimeout(() => { if (freeMode && state === 'play') { reset(); score = keep; } }, 1500); state = 'wait'; setTimeout(() => { if (state === 'wait') state = 'play'; }, 1500); }
-      else { score += bonus; endGame(true, bonus); }
+      score += bonus; endGame(true, bonus);
     } else if (timeLeft <= 0) endGame(false, 0);
   }
 }
