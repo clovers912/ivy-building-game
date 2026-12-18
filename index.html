@@ -449,6 +449,9 @@ function remaining() { let n = 0; for (const row of grid) for (const c of row) i
 
 // ---------- 소리 ----------
 let ac = null, nbuf = null, master = null, muted = false;
+const bgm = new Audio('bgm.mp3'); bgm.loop = true; bgm.volume = 0.35; bgm.preload = 'auto';
+function bgmPlay() { if (muted) return; bgm.currentTime = 0; bgm.play().catch(() => {}); }
+function bgmStop() { bgm.pause(); }
 function audioInit() {
   if (!ac) {
     ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -920,11 +923,11 @@ function startGame(mode) {
   if (mode === true) mode = 'free';
   if (mode !== 'free' && mode !== 'snipe') mode = 'time';
   freeMode = mode === 'free'; snipeMode = mode === 'snipe';
-  audioInit(); reset(); state = 'play'; ov.classList.add('hide');
+  audioInit(); bgmPlay(); reset(); state = 'play'; ov.classList.add('hide');
   if (snipeMode) { tool = 4; btns.forEach((b, i) => b.classList.toggle('on', i === 4)); }
 }
 function endGame(clear, bonus) {
-  state = 'end'; down = false;
+  state = 'end'; down = false; bgmStop();
   const pct = Math.floor((1 - remaining() / total) * 100);
   const final = snipeMode ? fscore : score;
   let isBest = false;
@@ -1022,7 +1025,7 @@ const btns = [...document.querySelectorAll('.tool[data-t]')];
 function setTool(t) { if (snipeMode && state === 'play' && t !== 4) return; tool = t; btns.forEach((b, i) => b.classList.toggle('on', i === t)); }
 btns.forEach(b => b.addEventListener('click', () => setTool(+b.dataset.t)));
 const muteBtn = document.getElementById('mute');
-function toggleMute() { muted = !muted; muteBtn.textContent = (muted ? '🔇' : '🔊') + ' 소리 [M]'; }
+function toggleMute() { muted = !muted; if (muted) bgm.pause(); else if (state === 'play') bgm.play().catch(() => {}); muteBtn.textContent = (muted ? '🔇' : '🔊') + ' 소리 [M]'; }
 muteBtn.addEventListener('click', toggleMute);
 window.addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') return;
