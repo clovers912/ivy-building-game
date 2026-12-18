@@ -208,6 +208,10 @@ const scopeCv = document.createElement('canvas'); scopeCv.width = scopeCv.height
 const scopeG = scopeCv.getContext('2d');
 function faceXY(f) { const [x, y] = cellXY(f.r, f.c); return [x + BW / 2, y + BH - (f.k.r + 9) * f.pop + 2]; }
 function pickRank() { let x = Math.random() * RANK_W; for (const k of RANKS) { if ((x -= k.w) < 0) return k; } return RANKS[0]; }
+// 간부급(맷집 10 이상)은 한 번에 한 명만 나오고, 숨었다 다시 나와도 깎인 맷집이 그대로다
+const isExec = k => k.hp >= 10;
+let wounded = {}, banner = null;
+function saveWound(f) { if (isExec(f.k) && !f.hit && f.hp < f.k.hp) wounded[f.k.n] = f.hp; }
 function spawnFace() {
   const spots = [];
   for (let r = 2; r < ROWS - 1; r++) for (let c = 0; c < COLS; c++) {
@@ -216,22 +220,25 @@ function spawnFace() {
   }
   if (!spots.length) return;
   const [r, c] = spots[Math.random() * spots.length | 0];
-  const k = pickRank();
-  faces.push({ r, c, k, hp: k.hp, pop: 0, age: 0, life: 90 + k.hp * 22 + Math.random() * 30, hit: 0, flinch: 0,
+  let k = pickRank();
+  if (isExec(k) && faces.some(o => o.k === k && !o.hit)) k = RANKS[2];
+  const hp0 = isExec(k) && wounded[k.n] ? wounded[k.n] : k.hp;
+  faces.push({ r, c, k, hp: hp0, pop: 0, age: 0, life: 90 + k.hp * 22 + Math.random() * 30, hit: 0, flinch: 0,
     skin: FACE_SKIN[Math.random() * 4 | 0], smile: Math.random() < .5 });
   sfx.pop();
-  if (k.n === '대표') { popText(W / 2, 190, '👑 대표 등장!', '#ffd54a', 30); tone(660, 0.15, 0.2, 'square', 1); }
-  else if (k.hp >= 6) popText(W / 2, 190, k.n + ' 등장!', '#ffb36b', 24);
+  const back = hp0 < k.hp ? ` 재등장! (맷집 ${hp0}/${k.hp})` : ' 등장!';
+  if (k.n === '대표') { popText(W / 2, 190, '👑 대표' + back, '#ffd54a', 30); tone(660, 0.15, 0.2, 'square', 1); }
+  else if (k.hp >= 6) popText(W / 2, 190, k.n + back, '#ffb36b', 24);
 }
 function updateFaces() {
   if (state === 'play' && --faceT <= 0) { faceT = snipeMode ? 20 + Math.random() * 25 : 35 + Math.random() * 40; if (faces.length < (snipeMode ? 5 : 4)) spawnFace(); }
   for (let i = faces.length - 1; i >= 0; i--) {
     const f = faces[i]; f.age++;
     if (f.flinch > 0) f.flinch--;
-    if (!grid[f.r][f.c]) { faces.splice(i, 1); continue; }
+    if (!grid[f.r][f.c]) { saveWound(f); faces.splice(i, 1); continue; }
     if (f.hit) { f.hit++; f.pop = Math.max(0, 1 - (f.hit - 15) / 15); if (f.hit > 30) faces.splice(i, 1); continue; }
     f.pop = f.age < 8 ? f.age / 8 : f.age > f.life - 8 ? Math.max(0, (f.life - f.age) / 8) : 1;
-    if (f.age >= f.life) faces.splice(i, 1);
+    if (f.age >= f.life) { saveWound(f); faces.splice(i, 1); }
   }
 }
 function hitFaces(x, y, rad, dmg, sniper) {
@@ -253,7 +260,8 @@ function hitFaces(x, y, rad, dmg, sniper) {
     if (state === 'play') { score += pts; fscore += pts; kos++; }
     popText(fx, fy - 30, (sniper ? '🎯 ' : '') + f.k.n + ' KO! +' + pts, sniper ? '#7cf2ff' : '#ffcc33', 18 + Math.min(f.k.hp, 10));
     for (let k = 0; k < 6 + f.k.hp * 2; k++) addParts({ x: fx, y: fy - 8, vx: (Math.random() - .5) * 5, vy: -Math.random() * 3, s: 4, col: '255,230,90', g: 0.05, life: 30, kind: 'fire' });
-    if (f.k.n === '대표') { shake = Math.max(shake, 10); flash = 6; }
+    delete wounded[f.k.n];
+    if (isExec(f.k)) execKO(fx, fy, f.k, pts);
   }
   if (n) sfx.boing();
   return n;
@@ -331,6 +339,51 @@ function drawScope() {
   }
 }
 
+
+// ---------- 간부 KO 연출 ----------
+const FW_COLS = ['255,80,80', '255,200,60', '90,200,255', '140,255,140', '255,120,230', '255,255,255'];
+function firework(x, y, n, sp) {
+  const col = FW_COLS[Math.random() * FW_COLS.length | 0];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2, v = sp * (0.7 + Math.random() * 0.5);
+    addParts({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, s: 5 + Math.random() * 4, col, g: 0.04, life: 50 + Math.random() * 30, kind: 'fire' });
+  }
+  rings.push({ x, y, r: 6, max: sp * 18, life: 20, col });
+  noise(0.4, 900, 0.35); tone(1400 + Math.random() * 600, 0.25, 0.08, 'sine', 0.5);
+}
+function execKO(fx, fy, k, pts) {
+  const lv = k.n === '대표' ? 3 : k.n === '본부장' ? 2 : 1;
+  shake = Math.max(shake, 8 + lv * 4); flash = 6 + lv * 3;
+  firework(fx, fy - 8, 30 + lv * 15, 4 + lv);
+  if (lv >= 2) {
+    for (let i = 0; i < lv * 2 + 1; i++) setTimeout(() => firework(140 + Math.random() * (W - 280), 90 + Math.random() * 220, 40, 5 + Math.random() * 2), 180 + i * 220);
+    for (let i = 0; i < 60 * lv; i++) addParts({ x: Math.random() * W, y: -10 - Math.random() * 120, vx: (Math.random() - .5) * 2, vy: 1 + Math.random() * 2,
+      s: 4 + Math.random() * 4, col: ['#ff4d4d', '#ffd54a', '#4dc3ff', '#7dff7d', '#ff7de0', '#fff'][Math.random() * 6 | 0], g: 0.06, rot: Math.random() * 6, vr: (Math.random() - .5) * .3, life: 220, kind: 'chunk' });
+    banner = { text: (lv === 3 ? '👑 대표 ' : '본부장 ') + 'KO!!', sub: '+' + pts.toLocaleString() + '점', life: 150, max: 150, lv };
+    [523, 659, 784, 1047, 1319].slice(0, lv + 2).forEach((f, i) => setTimeout(() => tone(f, 0.28, 0.22, 'square', 1), i * 120));
+  } else {
+    banner = { text: '부장 KO!', sub: '+' + pts.toLocaleString() + '점', life: 90, max: 90, lv };
+    [659, 880].forEach((f, i) => setTimeout(() => tone(f, 0.2, 0.18, 'square', 1), i * 110));
+  }
+}
+function drawBanner() {
+  if (!banner) return;
+  const b = banner, t = 1 - b.life / b.max;
+  const sc = t < 0.12 ? 0.4 + (t / 0.12) * 0.8 : t < 0.2 ? 1.2 - (t - 0.12) / 0.08 * 0.2 : 1;
+  const al = b.life < 25 ? b.life / 25 : 1;
+  g.save(); g.globalAlpha = al;
+  const h = 70 + b.lv * 14;
+  g.fillStyle = b.lv === 3 ? 'rgba(60,30,0,.75)' : 'rgba(0,0,0,.6)'; g.fillRect(0, H / 2 - h / 2 - 30, W, h);
+  g.fillStyle = b.lv === 3 ? '#ffd54a' : b.lv === 2 ? '#ff9f43' : '#ffcc33'; g.fillRect(0, H / 2 - h / 2 - 30, W, 3); g.fillRect(0, H / 2 + h / 2 - 33, W, 3);
+  g.translate(W / 2, H / 2 - 30); g.scale(sc, sc); g.rotate(Math.sin(b.life * 0.3) * 0.02 * b.lv);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `900 ${40 + b.lv * 10}px "Malgun Gothic"`; g.lineWidth = 8; g.strokeStyle = '#000';
+  g.strokeText(b.text, 0, -10); g.fillStyle = b.lv === 3 ? '#ffd54a' : '#fff'; g.fillText(b.text, 0, -10);
+  g.font = 'bold 22px "Malgun Gothic"'; g.lineWidth = 5; g.strokeText(b.sub, 0, 30 + b.lv * 4); g.fillStyle = '#7cf2ff'; g.fillText(b.sub, 0, 30 + b.lv * 4);
+  g.restore();
+  if (--b.life <= 0) banner = null;
+}
+
 // ---------- 건물 ----------
 function reset() {
   grid = []; total = 0;
@@ -362,7 +415,7 @@ function reset() {
     }
     grid.push(row);
   }
-  parts = []; fallers = []; bombs = []; missiles = []; rings = []; texts = []; faces = []; faceT = 60; fscore = 0; kos = 0;
+  parts = []; fallers = []; bombs = []; missiles = []; rings = []; texts = []; faces = []; faceT = 60; fscore = 0; kos = 0; wounded = {}; banner = null;
   score = 0; combo = 1; comboT = 0; timeLeft = TIME * 60; signUp = true; stSignUp = true; shake = 0; flash = 0; cool = 0;
 }
 
@@ -747,6 +800,7 @@ function draw() {
   g.restore();
 
   if (flash) { g.fillStyle = `rgba(255,240,200,${flash / 14})`; g.fillRect(0, 0, W, H); }
+  drawBanner();
   drawHud();
   if (tool === 4) drawScope(); else drawCursor();
 }
