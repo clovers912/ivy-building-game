@@ -453,6 +453,11 @@ function hit(x, y, rad, dmg, power) {
     const d = Math.hypot(cx0 + BW / 2 - x, cy0 + BH / 2 - y);
     if (d > rad + BW * 0.6) continue;
     touched = true;
+    if (snipeMode) {   // 저격 모드: 건물은 금만 가고 부서지지 않는다
+      if (cell.cracks.length < 6) cell.cracks.push([Math.random() * BW, Math.random() * BH, Math.random() * BW, Math.random() * BH]);
+      for (let k = 0; k < 3; k++) addParts({ x, y, vx: (Math.random() - .5) * 4, vy: -Math.random() * 3, s: 2 + Math.random() * 2, col: cell.col, g: 0.35, rot: 0, vr: 0, life: 40, kind: 'chunk' });
+      continue;
+    }
     const dm = Math.max(1, Math.round(dmg * (1 - d / (rad + BW))));
     cell.hp -= dm;
     for (let k = 0; k < dm; k++) cell.cracks.push([Math.random() * BW, Math.random() * BH, Math.random() * BW, Math.random() * BH]);
@@ -759,6 +764,7 @@ function drawHud() {
   const tl = freeMode ? '자유 모드 · R 새 건물 · Esc 끝' : '⏱ ' + sec + '초';
   g.textAlign = 'right'; g.font = freeMode ? 'bold 18px "Malgun Gothic"' : 'bold 26px "Malgun Gothic"';
   g.strokeText(tl, W - 16, 12); g.fillStyle = !freeMode && sec <= 10 ? '#ff6b6b' : '#fff'; g.fillText(tl, W - 16, 12);
+  if (snipeMode) return;
   const pct = total ? 1 - remaining() / total : 0;
   g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(W - 216, 48, 200, 14);
   g.fillStyle = '#ff7b39'; g.fillRect(W - 216, 48, 200 * pct, 14);
@@ -794,7 +800,7 @@ function showStart() {
     🖱 클릭(꾹 누르면 연타) · 도구 바꾸기 <b>1~6</b> · 🔫 기관총은 꾹 누르고 있으세요<br>
     창문에서 튀어나오는 학생·직원을 KO시키면 보너스! 직급이 높을수록 맷집·점수가 커요<br>
     <small>재수생 80 · 임용고시생 120 · 사원 100 · 대리 150 · 과장 250 · 차장 350 · 부장 700 · 본부장 1200 · 👑대표 2500 — 🎯 저격으로 마지막 한 방을 넣으면 2배</small><br>
-    <small>🎯 <b>저격 모드</b>: 30초 동안 저격총만, 얼굴을 맞힌 점수만 셉니다 (얼굴이 더 자주 나옴)</small><br>
+    <small>🎯 <b>저격 모드</b>: 30초 동안 저격총만, 건물은 안 부서지고 튀어나오는 사람을 맞힌 점수만 셉니다 (얼굴이 더 자주 나옴)</small><br>
     내 최고: 30초 <b>${best.toLocaleString()}</b> · 저격 <b>${bestS.toLocaleString()}</b>
     <div class="ranks">${RANKBOX('scores30', '⏱ 30초 랭킹 TOP 10')}${RANKBOX('snipe', '🎯 저격 랭킹 TOP 10')}</div>
     <button id="go">⏱ 30초 도전</button> <button id="snp">🎯 저격 모드</button> <button id="free">🔨 자유 모드</button>`;
